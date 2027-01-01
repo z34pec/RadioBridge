@@ -1,5 +1,11 @@
 # RadioBridge — M3U8 во MP3 Стриминг Мост за OMV 8 и REVO+
 
+**[Македонски](#македонски) · [English](#english)**
+
+---
+
+## Македонски
+
 **RadioBridge** е self-hosted веб апликација наменета да работи под **Docker Compose** на **OpenMediaVault 8 (OMV 8)** (порта **8123**). Нејзината цел е да ги претвора модерните интернет радио стримови (**HLS / M3U8**) во класичен **MP3** формат (`audio/mpeg`) во реално време користејќи `ffmpeg`, за да можат без проблем да се слушаат на постари хардверски интернет радио плеери како **REVO+**, Frontier Silicon, Pure, Squeezebox, Winamp, VLC, Kodi и други.
 
 ---
@@ -134,3 +140,144 @@
 - **Плеерот не го пушта линкот**: проверете дали е поставена точната IP адреса на OMV 8 во табот **Плејлисти**, дали портата `8123` е отворена во firewall и обидете се со краткиот линк `/s/1` или `/1.mp3`.
 - **Нема звук при тест во прелистувач**: проверете го статусот и последните пораки во табот **Слушатели** (дневник на настани) за да видите дали изворниот M3U8 линк е достапен.
 - **Локален радио сервер во домашната мрежа е блокиран**: во `docker-compose.yml` сменете `ALLOW_PRIVATE_STREAMS=true` и рестартирајте го контејнерот.
+
+---
+
+## English
+
+# RadioBridge — M3U8 to MP3 Streaming Bridge for OMV 8 and REVO+
+
+**RadioBridge** is a self-hosted web application designed to run under **Docker Compose** on **OpenMediaVault 8 (OMV 8)** (port **8123**). It converts modern internet radio streams (**HLS / M3U8**) into classic **MP3** (`audio/mpeg`) in real time using `ffmpeg`, allowing older hardware internet radio players such as **REVO+**, Frontier Silicon, Pure, Squeezebox, Winamp, VLC, Kodi, and similar devices to play them reliably.
+
+---
+
+### How the Program Works
+
+```
+[M3U8 / HLS Radio Source]
+          │
+          ▼  (starts ONLY when a listener connects)
+     [ffmpeg]  ──►  libmp3lame (64–320 kbps, 22.05 / 44.1 / 48 kHz, Stereo/Mono)
+          │
+          ▼  (one process per station — fan-out to all listeners)
+[RadioBridge Express Server :8123]
+          ├──► /stream/<station>.mp3   (full link)
+          ├──► /s/<code>               (short link without redirect)
+          ├──► /<code>.mp3             (short MP3 link)
+          └──► /api/events             (real-time SSE updates to web UI)
+```
+
+1. **On-Demand Transcoding**  
+   When no player is listening to a station, `ffmpeg` **does not run**, consuming zero CPU and RAM on the server. When hardware radios send `HEAD` probes to check the format (`audio/mpeg`), the server responds immediately without spawning a transcoder.
+
+2. **Real-Time Listener Detection**  
+   Using **Server-Sent Events (SSE)**, the interface instantly shows:
+   - whether a stream link is currently being accessed and how many players are connected;
+   - player type detection (`REVO+ / Frontier Silicon`, `VLC`, `Kodi`, `mpv`, web browser, etc.), IP address, connection duration, and bytes transferred;
+   - live bitrate (`kbps`), process status, and countdown to automatic shutdown.
+
+3. **Shared Process (Fan-out)**  
+   If multiple devices listen to the same station simultaneously (for example, a REVO+ in the kitchen and a browser test), only **one** `ffmpeg` instance runs and its MP3 output is broadcast to every connected client.
+
+4. **Automatic Shutdown After 30 Minutes of Inactivity**  
+   When the last listener disconnects, an inactivity countdown begins (default **30 minutes**, configurable from 1 to 240 minutes). If a player reconnects before the timer expires, playback resumes immediately without cold-start buffering. Once the timer reaches zero, `ffmpeg` shuts down automatically (`SIGTERM`, with `SIGKILL` fallback). You can also enable **immediate stop on disconnect** in the **Плејлисти** (Playlists) tab for maximum resource savings.
+
+5. **Seamless Auto-Reconnect**  
+   If the upstream M3U8 stream drops, stalls (no data for >22 seconds), or returns a temporary network error:
+   - the HTTP connection to **REVO+ / the player stays open**;
+   - `ffmpeg` automatically reconnects using exponential backoff (`1s → 2s → 4s → up to 10s`);
+   - as soon as audio resumes, playback continues seamlessly without manual intervention.
+
+6. **Short Links for Easy Entry on Players**  
+   To avoid typing long URLs using a radio's keypad or rotary knob, every station can be assigned a short code (such as `1`, `2`, `fip`, 1–8 lowercase alphanumeric characters). Short links stream **directly with `200 OK` (no HTTP redirect)** for full compatibility with older hardware firmware.
+
+---
+
+### Web Interface (4 Tabs)
+
+- **Станици (Stations)** — Live overview of active processes, connected listeners, inactivity timer, and reconnect count. Add/edit/delete stations, filter/search, copy full or short links, generate a short link in one click, preview audio directly in the browser, force reconnect, or stop one/all processes.
+- **Слушатели (Listeners)** — Real-time table of all connected devices (IP address, player, station, duration, MB) plus a live `ffmpeg` event log.
+- **Плејлисти (Playlists)** — Download ready-to-use `.pls`, `.m3u`, and `.opml` playlists with a toggle for full or short URLs (`?short=1`), configure the OMV 8 LAN base URL, inactivity timeout, auto-reconnect settings, and default MP3 audio profile.
+- **Docker & OMV 8** — View, copy, and download the actual `docker-compose.yml` and `Dockerfile` along with step-by-step OpenMediaVault 8 deployment instructions.
+
+---
+
+### Deployment on OpenMediaVault 8 (Docker Compose)
+
+1. Copy the project files to a folder on your OMV 8 server, for example:
+   ```text
+   /srv/dev-disk-by-uuid-.../appdata/radiobridge
+   ```
+2. In the **OMV 8 Web UI**, go to **Services → Compose → Files → Add**.
+3. Paste the contents of `docker-compose.yml` (or point to the project directory).
+4. Click **Save**, then **Build / Pull**, and **Up**.
+5. Open the web interface in your browser:
+   ```text
+   http://<OMV-8-IP>:8123
+   ```
+
+Stations and settings persist in `./data:/app/data` (`stations.json` and `settings.json`) across container restarts and updates. The container includes a built-in `healthcheck` at `/api/health` and a memory limit (`512m`).
+
+---
+
+### Stream & Playlist URL Formats
+
+Replace `192.168.1.50` with your OMV 8 server's LAN IP address (configured in the **Плејлисти** tab):
+
+| Purpose | Example URL |
+|---|---|
+| Full MP3 stream | `http://192.168.1.50:8123/stream/bbc-3.mp3` |
+| Short link | `http://192.168.1.50:8123/s/1` |
+| Short MP3 link | `http://192.168.1.50:8123/1.mp3` |
+| PLS playlist (REVO+) | `http://192.168.1.50:8123/playlist.pls` |
+| PLS with short links | `http://192.168.1.50:8123/playlist.pls?short=1` |
+| M3U playlist (VLC/Kodi) | `http://192.168.1.50:8123/playlist.m3u` |
+| M3U with short links | `http://192.168.1.50:8123/playlist.m3u?short=1` |
+| OPML directory | `http://192.168.1.50:8123/stations.opml` |
+
+---
+
+### Configuration (Environment Variables)
+
+Set these in `docker-compose.yml` (or `.env`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8123` (in Docker) | Port for the web UI, API, and MP3 streams |
+| `HOST` | `0.0.0.0` | Network interface to bind to |
+| `DATA_DIR` | `/app/data` | Persistent directory for `stations.json` and `settings.json` |
+| `INACTIVITY_TIMEOUT_MINUTES` | `30` | Minutes of zero listeners before stopping `ffmpeg` |
+| `PUBLIC_BASE_URL` | *(empty)* | Fixed LAN base URL for generated links (e.g. `http://192.168.1.50:8123`) |
+| `ALLOW_PRIVATE_STREAMS` | `false` | Set to `true` only if streaming from local LAN Icecast/HLS sources |
+| `TZ` | `Europe/Skopje` | Timezone for logs and timestamps |
+
+---
+
+### Key API Endpoints
+
+- `GET /api/health` — Docker healthcheck status.
+- `GET /api/state` — Full snapshot of stations, listeners, settings, and server info.
+- `GET /api/events` — Real-time SSE event stream.
+- `POST /api/stations` · `PUT /api/stations/:id` · `DELETE /api/stations/:id` — Station management.
+- `POST /api/stations/:id/short-link` — Create, update, or clear a station's short code.
+- `POST /api/stations/:id/reconnect` — Force `ffmpeg` reconnect without dropping listeners.
+- `POST /api/stations/:id/stop` · `POST /api/actions/stop-all` — Immediately stop running processes.
+- `PUT /api/settings` — Save application settings.
+- `GET /api/docker-files` — Returns `docker-compose.yml` and `Dockerfile` contents.
+
+---
+
+### Security & Reliability
+
+- `ffmpeg` is spawned directly via `spawn(..., { shell: false })` with allowlisted audio values for bitrate (`64–320 kbps`), sample rate (`22.05 / 44.1 / 48 kHz`), and channels (`1 / 2`).
+- Source URLs are restricted to `http://` and `https://` without embedded credentials, and loopback/private/link-local addresses (`localhost`, `127.0.0.1`, `192.168.x.x`, `10.x.x.x`, `169.254.x.x`) are blocked by default unless `ALLOW_PRIVATE_STREAMS=true` is explicitly enabled.
+- Data files in `./data` are written atomically via temporary file rename to prevent corruption during power loss.
+- The Docker container runs as a non-root user (`radiobridge`).
+
+---
+
+### Troubleshooting
+
+- **Player fails to open the link**: Confirm the OMV 8 LAN IP is set in the **Плејлисти** tab, verify port `8123` is open in your firewall, and try the short link `/s/1` or `/1.mp3`.
+- **No audio during browser preview**: Check the station status and recent log entries in the **Слушатели** tab to verify the upstream M3U8 URL is reachable.
+- **Local LAN radio server is blocked**: Set `ALLOW_PRIVATE_STREAMS=true` in `docker-compose.yml` and restart the container.
