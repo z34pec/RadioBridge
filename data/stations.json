@@ -1,0 +1,16 @@
+[
+  {
+    "id": "46d33bf4-0e1f-4ca3-b313-041619428fa5",
+    "slug": "bbc-3",
+    "name": "BBC 3",
+    "sourceUrl": "http://as-hls-ww-live.akamaized.net/pool_23461179/live/ww/bbc_radio_three/bbc_radio_three.isml/bbc_radio_three-audio%3d96000.norewind.m3u8",
+    "genre": "Classic radio",
+    "bitrate": 128,
+    "sampleRate": 44100,
+    "channels": 2,
+    "enabled": true,
+    "createdAt": 1798806534610,
+    "updatedAt": 1798806724052,
+    "shortCode": "1"
+  }
+]

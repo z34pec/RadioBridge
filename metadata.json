@@ -1,0 +1,6 @@
+{
+  "name": "RadioBridge",
+  "description": "M3U8 во MP3 стриминг мост со ffmpeg во реално време за OMV 8 (Docker Compose, порта 8123) и REVO+ интернет радио плеери.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
